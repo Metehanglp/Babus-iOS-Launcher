@@ -189,7 +189,7 @@ class MainActivity : Activity() {
   val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(17),dp(17),dp(17),dp(12)); background=rounded(Color.rgb(239,242,248),28) }
   panel.addView(text("Uygulama Arşivi",22f,Color.rgb(28,35,53),true),LinearLayout.LayoutParams(-1,dp(45)))
   val search=EditText(this).apply {
-   hint="Uygulama ara"; textSize=15f; singleLine=true; setTextColor(Color.DKGRAY)
+   hint="Uygulama ara"; textSize=15f; isSingleLine=true; setTextColor(Color.DKGRAY)
    background=rounded(Color.WHITE,17); setPadding(dp(14),0,dp(14),0)
   }
   panel.addView(search,LinearLayout.LayoutParams(-1,dp(48)))
