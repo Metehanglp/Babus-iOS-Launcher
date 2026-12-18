@@ -121,7 +121,7 @@ class MainActivity : Activity() {
   android.app.AlertDialog.Builder(this).setTitle("Babus iOS Launcher").setItems(choices) { _,which ->
    when(which) {
     0 -> try { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) } catch (_:Exception) {}
-    1 -> startActivity(Intent(Intent.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))
+    1 -> startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))
     2 -> try { startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) } catch (_:Exception) {}
    }
   }.setNegativeButton("Kapat",null).show()
