@@ -2,51 +2,56 @@ package com.metehanglp.babusioslauncher
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import android.text.Editable
 import android.text.TextWatcher
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : Activity() {
  private lateinit var root: LinearLayout
- private lateinit var appArea: LinearLayout
+ private lateinit var pages: LinearLayout
+ private lateinit var dots: TextView
  private lateinit var allApps: List<android.content.pm.ResolveInfo>
- private var darkMode = false
- private var wallpaperIndex = 0
- private val wallpapers = arrayOf(
-  intArrayOf(Color.rgb(35,105,173),Color.rgb(77,191,205),Color.rgb(119,108,208)),
-  intArrayOf(Color.rgb(15,35,72),Color.rgb(71,61,130),Color.rgb(14,125,142)),
-  intArrayOf(Color.rgb(242,133,111),Color.rgb(241,183,132),Color.rgb(91,133,184)),
-  intArrayOf(Color.rgb(31,120,108),Color.rgb(64,176,175),Color.rgb(31,70,120))
+ private var page = 0
+ private var wallpaper = 0
+ private val pageSize = 20
+ private val backgrounds = arrayOf(
+  intArrayOf(Color.rgb(27,75,133),Color.rgb(88,154,190),Color.rgb(145,119,190)),
+  intArrayOf(Color.rgb(8,25,55),Color.rgb(46,67,119),Color.rgb(26,130,142)),
+  intArrayOf(Color.rgb(229,133,130),Color.rgb(244,190,151),Color.rgb(112,139,190)),
+  intArrayOf(Color.rgb(34,112,103),Color.rgb(63,169,164),Color.rgb(29,62,112)),
+  intArrayOf(Color.rgb(20,24,42),Color.rgb(65,72,110),Color.rgb(116,91,147))
  )
  private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
- private fun white()=if(darkMode) Color.WHITE else Color.WHITE
- private fun glass(alpha:Int=65)=GradientDrawable().apply {
-  cornerRadius=dp(23).toFloat()
-  setColor(Color.argb(alpha,255,255,255))
-  setStroke(dp(1),Color.argb(75,255,255,255))
+ private fun rounded(color:Int, radius:Int=24, stroke:Int=0)=GradientDrawable().apply {
+  cornerRadius=dp(radius).toFloat(); setColor(color)
+  if(stroke>0) setStroke(dp(1),Color.argb(stroke,255,255,255))
  }
- private fun label(value:String,size:Float=13f,bold:Boolean=false)=TextView(this).apply {
-  text=value; textSize=size; setTextColor(white()); gravity=Gravity.CENTER
+ private fun glass(alpha:Int=48)=rounded(Color.argb(alpha,255,255,255),25,65)
+ private fun text(s:String,size:Float,color:Int=Color.WHITE,bold:Boolean=false)=TextView(this).apply {
+  text=s; textSize=size; setTextColor(color); gravity=Gravity.CENTER
   if(bold) typeface=Typeface.DEFAULT_BOLD
-  setShadowLayer(2f,1f,1f,Color.argb(90,0,0,0))
+  setShadowLayer(2f,1f,1f,Color.argb(65,0,0,0))
  }
  override fun onCreate(savedInstanceState:Bundle?) {
   super.onCreate(savedInstanceState)
-  window.statusBarColor=Color.rgb(31,85,135)
-  window.navigationBarColor=Color.rgb(30,70,120)
+  window.statusBarColor=Color.rgb(27,75,133)
+  window.navigationBarColor=Color.rgb(20,42,75)
   allApps=loadApps()
   buildHome()
  }
@@ -54,173 +59,149 @@ class MainActivity : Activity() {
   packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
    .filter { it.activityInfo.packageName!=packageName }
    .distinctBy { it.activityInfo.packageName }
-   .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+   .sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.getDefault()) }
 
  private fun buildHome() {
   root=LinearLayout(this).apply {
    orientation=LinearLayout.VERTICAL
-   setPadding(dp(17),dp(10),dp(17),dp(10))
-   background=GradientDrawable(GradientDrawable.Orientation.TL_BR,wallpapers[wallpaperIndex])
+   setPadding(dp(19),dp(10),dp(19),dp(7))
+   background=GradientDrawable(GradientDrawable.Orientation.TL_BR,backgrounds[wallpaper])
   }
   setContentView(root)
+  val status=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL; orientation=LinearLayout.HORIZONTAL }
+  status.addView(text(SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date()),15f,Color.WHITE,true),LinearLayout.LayoutParams(0,dp(25),1f))
+  status.getChildAt(0).let { (it as TextView).gravity=Gravity.START or Gravity.CENTER_VERTICAL }
+  val statusRight=text("●  ◉  ▰",12f); status.addView(statusRight)
+  status.setOnClickListener { showControlCenter() }
+  root.addView(status)
+  root.addView(space(8))
 
-  // iOS-style top status/clock and compact calendar widget
-  val top=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-  val left=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL }
-  left.addView(label(SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date()),34f,true),LinearLayout.LayoutParams(-1,dp(43)))
-  left.addView(label(SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(Date()),13f))
-  top.addView(left,LinearLayout.LayoutParams(0,dp(116),1f))
-  val calendarCard=LinearLayout(this).apply {
-   orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; background=glass(95)
-   setPadding(dp(10),dp(7),dp(10),dp(7))
+  val hero=LinearLayout(this).apply {
+   orientation=LinearLayout.VERTICAL; background=glass(55); setPadding(dp(17),dp(14),dp(17),dp(14))
   }
-  val now=Calendar.getInstance()
-  calendarCard.addView(label(SimpleDateFormat("MMMM yyyy",Locale.getDefault()).format(now.time),12f,true))
-  val days=GridLayout(this).apply { columnCount=7; rowCount=2 }
-  val headers=arrayOf("P","S","Ç","P","C","C","P")
-  headers.forEach { days.addView(label(it,9f,true),GridLayout.LayoutParams().apply {
-   width=dp(20); height=dp(19)
-  }) }
-  val day=now.get(Calendar.DAY_OF_MONTH)
-  val month=now.get(Calendar.MONTH)
-  val first=Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH,1) }
-  val offset=(first.get(Calendar.DAY_OF_WEEK)+5)%7
-  val max=now.getActualMaximum(Calendar.DAY_OF_MONTH)
-  // Compact 2-week date strip, with today's date highlighted.
-  for(i in 0 until 14) {
-   val n=i-offset+1
-   val cell=label(if(n in 1..max) n.toString() else "",10f,n==day)
-   if(n==day) cell.background=GradientDrawable().apply {
-    shape=GradientDrawable.OVAL; setColor(Color.rgb(55,135,245))
-   }
-   days.addView(cell,GridLayout.LayoutParams().apply { width=dp(20); height=dp(21) })
-  }
-  calendarCard.addView(days)
-  top.addView(calendarCard,LinearLayout.LayoutParams(dp(174),dp(112)))
-  root.addView(top)
-  root.addView(space(12))
+  val heroTop=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+  val clock=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL }
+  clock.addView(text(SimpleDateFormat("EEEE",Locale("tr","TR")).format(Date()).replaceFirstChar { it.uppercase() },13f).apply { gravity=Gravity.START })
+  clock.addView(text(SimpleDateFormat("d MMMM",Locale("tr","TR")).format(Date()),25f,Color.WHITE,true).apply { gravity=Gravity.START })
+  heroTop.addView(clock,LinearLayout.LayoutParams(0,dp(65),1f))
+  val calendar=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; background=rounded(Color.argb(48,255,255,255),18); setPadding(dp(13),dp(6),dp(13),dp(6)) }
+  calendar.addView(text(SimpleDateFormat("MMM",Locale("tr","TR")).format(Date()).uppercase(),10f,Color.WHITE,true))
+  calendar.addView(text(SimpleDateFormat("dd",Locale.getDefault()).format(Date()),29f,Color.WHITE,true))
+  heroTop.addView(calendar,LinearLayout.LayoutParams(dp(70),dp(65)))
+  hero.addView(heroTop)
+  hero.addView(space(8))
+  val quick=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+  quick.addView(text("☀",25f),LinearLayout.LayoutParams(dp(39),dp(34)))
+  quick.addView(text("İyi günler",13f).apply { gravity=Gravity.START },LinearLayout.LayoutParams(0,dp(34),1f))
+  quick.addView(text("⌕  Ara",13f).apply {
+   background=rounded(Color.argb(45,255,255,255),16); setPadding(dp(12),0,dp(12),0)
+   setOnClickListener { showAppLibrary(true) }
+  },LinearLayout.LayoutParams(dp(90),dp(34)))
+  hero.addView(quick)
+  root.addView(hero,LinearLayout.LayoutParams(-1,dp(128)))
+  root.addView(space(17))
 
-  // Weather-style widget panel, opens the phone's weather app if installed.
-  val weather=LinearLayout(this).apply {
-   orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
-   setPadding(dp(16),dp(9),dp(16),dp(9)); background=glass(82)
-   setOnClickListener { openWeather() }
-  }
-  val weatherIcon=label("☀",36f,true)
-  weather.addView(weatherIcon,LinearLayout.LayoutParams(dp(55),dp(55)))
-  val weatherInfo=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL }
-  weatherInfo.addView(label("Hava Durumu",16f,true).apply { gravity=Gravity.START })
-  weatherInfo.addView(label("Konumuna göre hava durumu",11f).apply { gravity=Gravity.START })
-  weather.addView(weatherInfo,LinearLayout.LayoutParams(0,-2,1f))
-  weather.addView(label("›",30f))
-  root.addView(weather,LinearLayout.LayoutParams(-1,dp(76)))
-  root.addView(space(10))
-
-  val section=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-  section.addView(label("Uygulamalar",14f,true).apply { gravity=Gravity.START },LinearLayout.LayoutParams(0,-2,1f))
-  section.addView(label("Tümünü gör  ›",12f).apply {
-   setOnClickListener { showAppLibrary() }
-  })
-  root.addView(section)
-  root.addView(space(4))
-
-  appArea=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-  root.addView(appArea,LinearLayout.LayoutParams(-1,0,1f))
-  renderHomeIcons()
-  
-  val dots=label("●   ○   ○",12f)
-  root.addView(dots,LinearLayout.LayoutParams(-1,dp(19)))
+  val heading=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+  heading.addView(text("Uygulamalar",17f,Color.WHITE,true).apply { gravity=Gravity.START },LinearLayout.LayoutParams(0,dp(30),1f))
+  heading.addView(text("•••",18f).apply { setOnClickListener { showSettings() } })
+  root.addView(heading)
+  pages=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+  root.addView(pages,LinearLayout.LayoutParams(-1,0,1f))
+  dots=text("",13f)
+  root.addView(dots,LinearLayout.LayoutParams(-1,dp(23)))
   val dock=LinearLayout(this).apply {
    orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER
-   background=glass(115); setPadding(dp(7),dp(7),dp(7),dp(7))
+   background=rounded(Color.argb(95,235,245,255),27,80)
+   setPadding(dp(7),dp(7),dp(7),dp(7))
   }
-  val dockApps=chooseDockApps()
-  dockApps.forEach { info -> dock.addView(appIcon(info,true),LinearLayout.LayoutParams(0,dp(61),1f)) }
-  if(dockApps.isEmpty()) {
-   listOf("Telefon","Mesajlar","Kamera","Ayarlar").forEach { name ->
-    dock.addView(label("●\n$name",10f),LinearLayout.LayoutParams(0,dp(61),1f))
+  val dockApps=chooseDock()
+  dockApps.forEach { dock.addView(appIcon(it,true),LinearLayout.LayoutParams(0,dp(65),1f)) }
+  root.addView(dock,LinearLayout.LayoutParams(-1,dp(78)))
+  root.addView(text("⌃",14f).apply { setOnClickListener { showAppLibrary() } },LinearLayout.LayoutParams(-1,dp(23)))
+  renderPage()
+  installGestures()
+ }
+ private fun renderPage() {
+  pages.removeAllViews()
+  val start=page*pageSize
+  val current=allApps.drop(start).take(pageSize)
+  current.chunked(4).forEach { group ->
+   val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.TOP }
+   group.forEach { row.addView(appIcon(it,false),LinearLayout.LayoutParams(0,dp(91),1f)) }
+   repeat(4-group.size) { row.addView(View(this),LinearLayout.LayoutParams(0,dp(91),1f)) }
+   pages.addView(row,LinearLayout.LayoutParams(-1,dp(91)))
+  }
+  val count=maxOf(1,(allApps.size+pageSize-1)/pageSize)
+  dots.text=(0 until count).joinToString("   ") { if(it==page) "●" else "○" }
+ }
+ private fun installGestures() {
+  var downX=0f; var downY=0f
+  root.setOnTouchListener { _,e ->
+   when(e.action) {
+    MotionEvent.ACTION_DOWN -> { downX=e.x; downY=e.y; true }
+    MotionEvent.ACTION_UP -> {
+     val dx=e.x-downX; val dy=e.y-downY
+     if(abs(dx)>dp(65) && abs(dx)>abs(dy)) {
+      val count=maxOf(1,(allApps.size+pageSize-1)/pageSize)
+      page=(page+if(dx<0) 1 else -1).coerceIn(0,count-1); renderPage(); true
+     } else if(dy>dp(75) && downY<dp(70)) { showControlCenter(); true }
+     else false
+    }
+    else -> true
    }
   }
-  root.addView(dock)
-  root.addView(space(4))
-  val library=label("⌃   Uygulama Arşivi",11f,true).apply {
-   setOnClickListener { showAppLibrary() }
-  }
-  root.addView(library,LinearLayout.LayoutParams(-1,dp(22)))
  }
-
- private fun renderHomeIcons() {
-  appArea.removeAllViews()
-  val visible=allApps.take(12)
-  visible.chunked(4).forEach { rowApps ->
-   val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
-   rowApps.forEach { info -> row.addView(appIcon(info,false),LinearLayout.LayoutParams(0,dp(88),1f)) }
-   repeat(4-rowApps.size) { row.addView(View(this),LinearLayout.LayoutParams(0,dp(88),1f)) }
-   appArea.addView(row,LinearLayout.LayoutParams(-1,dp(88)))
-  }
-  if(visible.isEmpty()) appArea.addView(label("Uygulama bulunamadı"))
- }
- private fun appIcon(info:android.content.pm.ResolveInfo,inDock:Boolean):View {
+ private fun appIcon(info:android.content.pm.ResolveInfo,dock:Boolean):View {
   val cell=LinearLayout(this).apply {
-   orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
-   setPadding(dp(2),dp(3),dp(2),dp(3))
-   setOnClickListener {
-    try { packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)?.let { startActivity(it) } }
-    catch (_:Exception) { }
-   }
-   setOnLongClickListener {
-    AlertDialog.Builder(this@MainActivity)
-     .setTitle(info.loadLabel(packageManager).toString())
-     .setItems(arrayOf("Aç","Uygulama bilgisi","Kaldır")) { _,which ->
-      when(which) {
-       0 -> packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)?.let { startActivity(it) }
-       1 -> try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+info.activityInfo.packageName))) } catch (_:Exception) {}
-       2 -> try { startActivity(Intent(Intent.ACTION_DELETE,Uri.parse("package:"+info.activityInfo.packageName))) } catch (_:Exception) {}
-      }
-     }.show()
-    true
-   }
+   orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(2),dp(3),dp(2),dp(3))
+   setOnClickListener { launch(info) }
+   setOnLongClickListener { appOptions(info); true }
   }
-  val icon=ImageView(this).apply {
-   setImageDrawable(info.loadIcon(packageManager)); scaleType=ImageView.ScaleType.FIT_CENTER
-  }
-  cell.addView(icon,LinearLayout.LayoutParams(if(inDock) dp(48) else dp(54),if(inDock) dp(48) else dp(54)))
-  if(!inDock) cell.addView(label(info.loadLabel(packageManager).toString(),10f).apply {
+  val icon=ImageView(this).apply { setImageDrawable(info.loadIcon(packageManager)); scaleType=ImageView.ScaleType.FIT_CENTER }
+  cell.addView(icon,LinearLayout.LayoutParams(if(dock) dp(49) else dp(56),if(dock) dp(49) else dp(56)))
+  if(!dock) cell.addView(text(info.loadLabel(packageManager).toString(),10f).apply {
    maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
-  },LinearLayout.LayoutParams(-1,dp(20)))
+  },LinearLayout.LayoutParams(-1,dp(21)))
   return cell
  }
- private fun chooseDockApps():List<android.content.pm.ResolveInfo> {
-  val keys=listOf("dialer","phone","contacts","message","messaging","camera","chrome","browser")
-  val selected=keys.mapNotNull { key -> allApps.firstOrNull {
-   (it.loadLabel(packageManager).toString()+" "+it.activityInfo.packageName).lowercase().contains(key)
-  } }.distinctBy { it.activityInfo.packageName }.take(4)
-  return if(selected.size>=3) selected else allApps.take(4)
+ private fun launch(info:android.content.pm.ResolveInfo) {
+  try { packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)?.let { startActivity(it) } } catch(_:Exception) {}
  }
- private fun showAppLibrary() {
-  val dialog=AlertDialog.Builder(this).create()
-  val panel=LinearLayout(this).apply {
-   orientation=LinearLayout.VERTICAL; setPadding(dp(18),dp(15),dp(18),dp(12))
-   setBackgroundColor(Color.rgb(29,38,62))
-  }
-  panel.addView(label("Uygulama Arşivi",22f,true),LinearLayout.LayoutParams(-1,dp(42)))
+ private fun appOptions(info:android.content.pm.ResolveInfo) {
+  AlertDialog.Builder(this).setTitle(info.loadLabel(packageManager).toString())
+   .setItems(arrayOf("Aç","Uygulama bilgisi","Kaldır")) { _,i ->
+    when(i) {
+     0 -> launch(info)
+     1 -> try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+info.activityInfo.packageName))) } catch(_:Exception) {}
+     2 -> try { startActivity(Intent(Intent.ACTION_DELETE,Uri.parse("package:"+info.activityInfo.packageName))) } catch(_:Exception) {}
+    }
+   }.show()
+ }
+ private fun chooseDock():List<android.content.pm.ResolveInfo> {
+  val words=listOf("phone","dialer","message","messaging","camera","chrome","browser")
+  val chosen=words.mapNotNull { word -> allApps.firstOrNull {
+   (it.loadLabel(packageManager).toString()+" "+it.activityInfo.packageName).lowercase().contains(word)
+  } }.distinctBy { it.activityInfo.packageName }.take(4)
+  return if(chosen.size==4) chosen else (chosen+allApps.filter { a -> chosen.none { it.activityInfo.packageName==a.activityInfo.packageName } }).take(4)
+ }
+ private fun showAppLibrary(focusSearch:Boolean=false) {
+  val dialog=Dialog(this)
+  val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(17),dp(17),dp(17),dp(12)); background=rounded(Color.rgb(239,242,248),28) }
+  panel.addView(text("Uygulama Arşivi",22f,Color.rgb(28,35,53),true),LinearLayout.LayoutParams(-1,dp(45)))
   val search=EditText(this).apply {
-   hint="Uygulama ara"; setSingleLine(true); textSize=15f
-   setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
-   background=glass(55); setPadding(dp(14),0,dp(14),0)
+   hint="Uygulama ara"; textSize=15f; singleLine=true; setTextColor(Color.DKGRAY)
+   background=rounded(Color.WHITE,17); setPadding(dp(14),0,dp(14),0)
   }
   panel.addView(search,LinearLayout.LayoutParams(-1,dp(48)))
+  panel.addView(space(9))
   val scroll=ScrollView(this)
   val grid=GridLayout(this).apply { columnCount=4 }
-  scroll.addView(grid)
-  panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-  fun fill(query:String) {
+  scroll.addView(grid); panel.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+  fun fill(q:String) {
    grid.removeAllViews()
-   allApps.filter { it.loadLabel(packageManager).toString().contains(query,true) }.forEach { info ->
+   allApps.filter { it.loadLabel(packageManager).toString().contains(q,true) }.forEach { info ->
     val item=appIcon(info,false)
-    grid.addView(item,GridLayout.LayoutParams().apply {
-     width=0; height=dp(92); columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f)
-    })
+    grid.addView(item,GridLayout.LayoutParams().apply { width=0; height=dp(91); columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f) })
    }
   }
   fill("")
@@ -229,33 +210,46 @@ class MainActivity : Activity() {
    override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { fill(s?.toString()?: "") }
    override fun afterTextChanged(s:Editable?) {}
   })
-  panel.addView(label("Bir uygulamaya dokunarak aç • Uzun basarak seçenekleri gör",10f))
-  dialog.setView(panel)
+  dialog.setContentView(panel)
+  dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
   dialog.show()
-  dialog.window?.setLayout((resources.displayMetrics.widthPixels*0.94).toInt(),(resources.displayMetrics.heightPixels*0.82).toInt())
+  dialog.window?.setLayout((resources.displayMetrics.widthPixels*0.94).toInt(),(resources.displayMetrics.heightPixels*0.84).toInt())
+  if(focusSearch) { search.requestFocus(); search.post { (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(search,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) } }
  }
+ private fun showControlCenter() {
+  val d=Dialog(this)
+  val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; background=rounded(Color.rgb(28,39,62),30); setPadding(dp(18),dp(18),dp(18),dp(18)) }
+  panel.addView(text("Denetim Merkezi",21f,Color.WHITE,true).apply { gravity=Gravity.START })
+  panel.addView(space(13))
+  val grid=GridLayout(this).apply { columnCount=2 }
+  fun tile(title:String,sub:String,action:()->Unit) {
+   val v=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER_VERTICAL; background=rounded(Color.rgb(54,69,96),20); setPadding(dp(14),dp(12),dp(10),dp(12)); setOnClickListener { action() } }
+   v.addView(text(title,16f,Color.WHITE,true).apply { gravity=Gravity.START })
+   v.addView(text(sub,11f,Color.LTGRAY).apply { gravity=Gravity.START })
+   grid.addView(v,GridLayout.LayoutParams().apply { width=0; height=dp(78); columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f); setMargins(dp(4),dp(4),dp(4),dp(4)) })
+  }
+  tile("Wi-Fi","Ağ ayarlarını aç") { openSettings(Settings.ACTION_WIFI_SETTINGS) }
+  tile("Bluetooth","Bağlantı ayarlarını aç") { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
+  tile("Ekran","Parlaklık ayarları") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) }
+  tile("Ses","Ses ayarları") { openSettings(Settings.ACTION_SOUND_SETTINGS) }
+  panel.addView(grid)
+  panel.addView(space(8))
+  panel.addView(text("Bu kısayollar Android sistem ayarlarını açar; sistem anahtarlarını doğrudan değiştirmez.",10f,Color.LTGRAY))
+  d.setContentView(panel); d.window?.setBackgroundDrawableResource(android.R.color.transparent); d.show()
+  d.window?.setLayout((resources.displayMetrics.widthPixels*0.92).toInt(),-2)
+ }
+ private fun openSettings(action:String) { try { startActivity(Intent(action)) } catch(_:Exception) {} }
  private fun showSettings() {
-  val items=arrayOf("Duvar kâğıdını değiştir","Açık / koyu görünüm","Uygulama arşivi","Ana ekran ayarları","Varsayılan başlatıcı ayarı")
-  AlertDialog.Builder(this).setTitle("Babus iOS Launcher").setItems(items) { _,which ->
-   when(which) {
-    0 -> { wallpaperIndex=(wallpaperIndex+1)%wallpapers.size; root.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,wallpapers[wallpaperIndex]) }
-    1 -> { darkMode=!darkMode; Toast.makeText(this,if(darkMode) "Koyu görünüm seçildi" else "Açık görünüm seçildi",Toast.LENGTH_SHORT).show() }
-    2 -> showAppLibrary()
-    3 -> Toast.makeText(this,"Uygulamaya uzun basarak uygulama seçeneklerini açabilirsin.",Toast.LENGTH_LONG).show()
-    4 -> try { startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS)) } catch (_:Exception) {}
+  val choices=arrayOf("Duvar kâğıdını değiştir","Uygulama Arşivi","Varsayılan ana ekran uygulaması","Android ana ekran ayarları")
+  AlertDialog.Builder(this).setTitle("Babus iOS Launcher").setItems(choices) { _,i ->
+   when(i) {
+    0 -> { wallpaper=(wallpaper+1)%backgrounds.size; root.background=GradientDrawable(GradientDrawable.Orientation.TL_BR,backgrounds[wallpaper]) }
+    1 -> showAppLibrary()
+    2 -> try { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } catch(_:Exception) {}
+    3 -> try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch(_:Exception) {}
    }
   }.setNegativeButton("Kapat",null).show()
  }
- private fun openWeather() {
-  val intent=Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_WEATHER")
-  try { startActivity(intent) } catch (_:Exception) {
-   Toast.makeText(this,"Telefonunda hava durumu uygulaması bulunamadı.",Toast.LENGTH_SHORT).show()
-  }
- }
  private fun space(h:Int)=View(this).apply { layoutParams=LinearLayout.LayoutParams(1,dp(h)) }
- override fun onCreateOptionsMenu(menu:android.view.Menu):Boolean {
-  menu.add("Ayarlar").setOnMenuItemClickListener { showSettings(); true }
-  return true
- }
  override fun onBackPressed() { showAppLibrary() }
 }
